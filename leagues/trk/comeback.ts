@@ -68,6 +68,22 @@ const CARD_ID =
 
 const acquirePlanetLock = mutex();
 const inFlight = new Set<string>();
+/**
+ * Latest planet chosen in a DM. A Submit click does not include the
+ * dropdown's current value, and rewriting the menu on each pick kept the
+ * first planet.
+ */
+const pickedPlanet = new Map<string, string>();
+
+function rememberPickedPlanet(messageId: string, name: string): void {
+  const planet = planetByName(name);
+  if (!planet) return;
+  pickedPlanet.set(messageId, planet.name);
+}
+
+function forgetPickedPlanet(messageId: string): void {
+  pickedPlanet.delete(messageId);
+}
 
 function withPlanetLock<T>(body: () => Promise<T>): Promise<T> {
   return (async () => {
@@ -275,7 +291,10 @@ export async function resumeTrkPlanets(
   }
 }
 
-/** Planet select menu and the two-card buttons. */
+/**
+ * Planet select menu and the two-card buttons. A dropdown change is only
+ * acknowledged; Submit reads the latest pick.
+ */
 export const trkPlanetHandler: Handler<djs.Interaction> = async (
   interaction,
   handle,
@@ -292,8 +311,28 @@ export const trkPlanetHandler: Handler<djs.Interaction> = async (
     });
     return;
   }
+  if (click.kind === "preview") {
+    const selected = interaction.isStringSelectMenu()
+      ? interaction.values[0] ?? ""
+      : "";
+    rememberPickedPlanet(interaction.message.id, selected);
+    const opened = enableSubmitMenu(interaction.message, selected);
+    if (opened) await interaction.update({ components: opened });
+    else await interaction.deferUpdate();
+    return;
+  }
   const sheet = trkSheet();
   const key = interaction.message.id;
+  const picked = click.kind === "planet"
+    ? planetForSubmit(interaction.message, click.planet)
+    : undefined;
+  if (click.kind === "planet" && !picked) {
+    await interaction.reply({
+      content: "Choose a planet, then press Submit.",
+      ephemeral: true,
+    });
+    return;
+  }
   if (inFlight.has(key)) {
     await interaction.reply({
       content: "Still working on that choice.",
@@ -312,10 +351,7 @@ export const trkPlanetHandler: Handler<djs.Interaction> = async (
     )
     : undefined;
   try {
-    if (
-      click.kind !== "preview" &&
-      await earlierLossInProgress(sheet, click.matchRow)
-    ) {
+    if (await earlierLossInProgress(sheet, click.matchRow)) {
       console.log(
         `[trk] match ${click.matchRow} planet click ignored; an earlier loss is still open`,
       );
@@ -334,21 +370,17 @@ export const trkPlanetHandler: Handler<djs.Interaction> = async (
     const present = async (view: PlanetView) => {
       await interaction.editReply(viewPayload(view));
       replaced = true;
+      if (!viewKeepsPlanetMenu(view)) forgetPickedPlanet(key);
       if (!view.publicNote) return;
       if (interaction.channelId === CONFIG.PACKGEN_CHANNEL_ID) return;
       await postPublic(interaction.client, view.publicNote);
     };
-    if (click.kind === "preview") {
-      const selected = interaction.isStringSelectMenu()
-        ? interaction.values[0] ?? ""
-        : "";
-      await presentPlanetPreview(sheet, click, selected, present);
-    } else if (click.kind === "planet") {
+    if (click.kind === "planet") {
       await applyPlanetChoice(
         interaction.client,
         sheet,
         click,
-        click.planet ?? "",
+        picked ?? "",
         present,
       );
     } else {
@@ -381,33 +413,6 @@ export const trkPlanetHandler: Handler<djs.Interaction> = async (
     inFlight.delete(key);
   }
 };
-
-async function presentPlanetPreview(
-  sheet: LeagueSheet,
-  click: PlanetClick,
-  selected: string,
-  present: (view: PlanetView) => Promise<void>,
-): Promise<void> {
-  if (!planetByName(selected)) {
-    await present(plainView("That planet isn't one of the eight."));
-    return;
-  }
-  const loaded = await loadMatch(sheet, click.matchRow, click.discordId);
-  if ("error" in loaded) {
-    await present(plainView(loaded.error));
-    return;
-  }
-  await present(
-    await menuView(
-      sheet,
-      click.matchRow,
-      click.discordId,
-      loaded.opponent,
-      undefined,
-      selected,
-    ),
-  );
-}
 
 /**
  * Announced losses whose planet menu has not been delivered. An old
@@ -1044,6 +1049,54 @@ async function appendChange(
   return row;
 }
 
+/**
+ * Menus already sent with Submit disabled need one edit to turn it on.
+ * Later dropdown changes are not written back onto the message.
+ */
+function enableSubmitMenu(
+  message: djs.Message | djs.APIMessage,
+  selected: string,
+): [
+  djs.ActionRowBuilder<djs.StringSelectMenuBuilder>,
+  djs.ActionRowBuilder<djs.ButtonBuilder>,
+] | undefined {
+  const components = message.components ?? [];
+  const selectRow = components[0];
+  const buttonRow = components[1];
+  if (
+    !selectRow || selectRow.type !== djs.ComponentType.ActionRow ||
+    !buttonRow || buttonRow.type !== djs.ComponentType.ActionRow
+  ) return undefined;
+  const selectJson = "toJSON" in selectRow ? selectRow.toJSON() : selectRow;
+  const buttonJson = "toJSON" in buttonRow ? buttonRow.toJSON() : buttonRow;
+  const select = selectJson.components[0];
+  const button = buttonJson.components[0];
+  if (
+    !select || select.type !== djs.ComponentType.StringSelect ||
+    !button || button.type !== djs.ComponentType.Button ||
+    !button.disabled || !("custom_id" in button) || !button.custom_id
+  ) return undefined;
+  const chosen = planetByName(selected)?.name;
+  const customId = button.custom_id.split(":").slice(0, 3).join(":");
+  return [
+    new djs.ActionRowBuilder<djs.StringSelectMenuBuilder>().addComponents(
+      djs.StringSelectMenuBuilder.from({
+        ...select,
+        options: select.options.map((option) => ({
+          label: option.label,
+          value: option.value,
+          ...(option.description ? { description: option.description } : {}),
+          ...(option.emoji ? { emoji: option.emoji } : {}),
+          ...(option.value === chosen ? { default: true } : {}),
+        })),
+      }),
+    ),
+    new djs.ActionRowBuilder<djs.ButtonBuilder>().addComponents(
+      djs.ButtonBuilder.from(button).setDisabled(false).setCustomId(customId),
+    ),
+  ];
+}
+
 function lockedSubmit(
   message: djs.Message | djs.APIMessage,
 ): [
@@ -1102,18 +1155,13 @@ async function menuView(
         label: planet.name,
         value: planet.name,
         description: optionDescription(bonus),
-        default: planet.name === chosen?.name,
+        ...(planet.name === chosen?.name ? { default: true } : {}),
       };
     }));
   const submit = new djs.ButtonBuilder()
-    .setCustomId(
-      chosen
-        ? `${PLANET_SUBMIT}:${matchRow}:${discordId}:${chosen.name}`
-        : `${PLANET_SUBMIT}:${matchRow}:${discordId}`,
-    )
+    .setCustomId(`${PLANET_SUBMIT}:${matchRow}:${discordId}`)
     .setLabel("Submit")
-    .setStyle(djs.ButtonStyle.Primary)
-    .setDisabled(!chosen);
+    .setStyle(djs.ButtonStyle.Primary);
   return {
     content: lines.join("\n\n"),
     components: [
@@ -1231,6 +1279,43 @@ function cardEmbed(card: ScryfallCard): djs.EmbedBuilder {
     .setURL(scryfallCardUrl(card));
   if (image) embed.setImage(image);
   return embed;
+}
+
+function viewKeepsPlanetMenu(view: PlanetView): boolean {
+  for (const row of view.components) {
+    for (const component of row.components) {
+      const data = component.toJSON();
+      if (
+        data.type === djs.ComponentType.StringSelect &&
+        data.custom_id.startsWith(`${PLANET_PREFIX}:`)
+      ) return true;
+    }
+  }
+  return false;
+}
+
+/** Planet Submit should station, preferring a later dropdown change. */
+function planetForSubmit(
+  message: djs.Message | djs.APIMessage,
+  fromButton: string | undefined,
+): string | undefined {
+  return pickedPlanet.get(message.id) ??
+    (fromButton ? planetByName(fromButton)?.name : undefined) ??
+    planetMarkedOn(message);
+}
+
+function planetMarkedOn(
+  message: djs.Message | djs.APIMessage,
+): string | undefined {
+  const row = message.components?.[0];
+  if (!row || row.type !== djs.ComponentType.ActionRow) return undefined;
+  const json = "toJSON" in row ? row.toJSON() : row;
+  const select = json.components[0];
+  if (!select || select.type !== djs.ComponentType.StringSelect) {
+    return undefined;
+  }
+  const marked = select.options?.find((option) => option.default);
+  return marked ? planetByName(marked.value)?.name : undefined;
 }
 
 function viewPayload(view: PlanetView): djs.InteractionEditReplyOptions {
@@ -1641,8 +1726,13 @@ function parseClick(interaction: djs.Interaction): PlanetClick | undefined {
     const row = parseRow(matchRow);
     const planet = planetParts.join(":");
     if (row === undefined || !discordId || !/^\d+$/.test(discordId)) return;
-    if (!planetByName(planet)) return;
-    return { kind: "planet", matchRow: row, discordId, planet };
+    if (planet && !planetByName(planet)) return;
+    return {
+      kind: "planet",
+      matchRow: row,
+      discordId,
+      ...(planet ? { planet } : {}),
+    };
   }
   if (id.startsWith(`${PLANET_PREFIX}:`)) {
     const [, matchRow, discordId] = id.split(":");

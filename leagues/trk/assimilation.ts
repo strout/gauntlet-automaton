@@ -131,6 +131,33 @@ export async function validTrkAssimilations(
 }
 
 /**
+ * Latest card per player that is both valid and marked for the Borg pool.
+ * One sheet read.
+ */
+export async function markedTrkAssimilationCards(
+  sheet: LeagueSheet,
+): Promise<ReadonlyMap<string, string>> {
+  const table = await sheet.readTable(`${ASSIMILATION_SHEET}!A:F`);
+  const byPlayer = new Map<string, AssimilationRow[]>();
+  for (const row of table.rows) {
+    const name = cellText(row[PLAYER_COLUMN]);
+    if (!name) continue;
+    const group = byPlayer.get(name) ?? [];
+    group.push(row);
+    byPlayer.set(name, group);
+  }
+  const cards = new Map<string, string>();
+  for (const [name, group] of byPlayer) {
+    const row = group.findLast((entry) =>
+      isTrue(entry[VALID_COLUMN]) && isTrue(entry[MARKED_COLUMN])
+    );
+    const card = row ? cellText(row[CARD_COLUMN]) : "";
+    if (card) cards.set(name, card);
+  }
+  return cards;
+}
+
+/**
  * One marked card per player: their latest valid submission. A newer valid
  * card clears the previous mark. An invalid card does not.
  */

@@ -8,6 +8,7 @@ import {
 } from "../../match_announcer.ts";
 import { MATCHTYPE, ROWNUM } from "../../standings.ts";
 import { checkTrkAssimilation } from "./assimilation.ts";
+import { addToTrkCollective } from "./collective.ts";
 import {
   offerTrkPlanet,
   remindTrkBorgCard,
@@ -267,7 +268,16 @@ export async function announceTrkMatches(
 
       try {
         await packGenChannel.send(message);
-        if (!eliminated) {
+        if (eliminated) {
+          try {
+            await addToTrkCollective(sheet, loserName);
+          } catch (err) {
+            console.error(
+              `[trk] collective update failed for ${loserName}:`,
+              err,
+            );
+          }
+        } else {
           await offerTrkPlanet({
             client,
             channel: packGenChannel,
@@ -354,7 +364,16 @@ async function announceTrkEntropy(
       : `${mention} was defeated by ENTROPY.`;
     try {
       await channel.send(message);
-      if (!eliminated) {
+      if (eliminated) {
+        try {
+          await addToTrkCollective(sheet, loserName);
+        } catch (err) {
+          console.error(
+            `[trk] collective update failed for ${loserName}:`,
+            err,
+          );
+        }
+      } else {
         await offerTrkPlanet({
           client,
           channel,
