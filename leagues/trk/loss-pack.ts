@@ -125,7 +125,7 @@ async function trkPackPreview(args: {
   readonly fullPoolId: string;
 }): Promise<djs.MessageCreateOptions> {
   const embed = new djs.EmbedBuilder()
-    .setTitle(`TRK loss pack — ${args.identification}`)
+    .setTitle(`TRK Comeback pack — ${args.identification}`)
     .setDescription(`${args.cards.length} cards`)
     .setColor(0xe87800)
     .addFields(
@@ -147,7 +147,7 @@ async function trkPackPreview(args: {
     files.push(
       new djs.AttachmentBuilder(Buffer.from(await blob.arrayBuffer()), {
         name: "pack.png",
-        description: "TRK loss pack",
+        description: "TRK Comeback pack",
       }),
     );
     embed.setImage("attachment://pack.png");
@@ -155,7 +155,7 @@ async function trkPackPreview(args: {
     console.error("[trk] TRK loss pack image failed:", err);
   }
   return {
-    content: `<@${args.discordId}> — loss pack`,
+    content: `<@${args.discordId}> — Comeback pack`,
     embeds: [embed],
     files,
   };
