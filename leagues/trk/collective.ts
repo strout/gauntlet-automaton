@@ -7,19 +7,25 @@ import {
   type SealedDeckPoolRequest,
 } from "../../sealeddeck.ts";
 import {
+  columnIndex,
   sheets,
   sheetsRead,
   sheetsTabTitles,
   sheetsWrite,
 } from "../../sheets.ts";
-import type { LeagueSheet } from "../../standings.ts";
+import { type LeagueSheet, upcomingSheet } from "../../standings.ts";
 import { markedTrkAssimilationCards } from "./assimilation.ts";
 
 const TAB = "Borg Collective";
 const ABSORBED_HEADER = "Absorbed";
+/**
+ * The dashboard owns columns A–I (title, standings query, and the H2 link).
+ * Absorbed names go in a hidden column J so a repeat elimination does not
+ * add the card twice.
+ */
+const RECORD_COLUMN = "J";
 const LINK_CELL = `'${TAB}'!H2`;
-const HEADER_CELL = `'${TAB}'!A1`;
-const LABEL_CELL = `'${TAB}'!H1`;
+const RECORD_HEADER_CELL = `'${TAB}'!${RECORD_COLUMN}1`;
 
 interface Printing {
   readonly name: string;
@@ -28,9 +34,10 @@ interface Printing {
 
 /**
  * Adds this eliminated player's valid, marked Assimilation card to the
- * sealeddeck pool linked from Borg Collective!H2. Column A records who has
- * already been added, so announcing the same elimination again does not
- * add the card twice.
+ * sealeddeck pool linked from Borg Collective!H2. A hidden column J records
+ * who has already been added, so announcing the same elimination again does
+ * not add the card twice. Columns A–I of that tab are the standings dashboard
+ * and are left alone.
  */
 export async function addToTrkCollective(
   sheet: LeagueSheet,
@@ -39,12 +46,13 @@ export async function addToTrkCollective(
   const name = identification.trim();
   if (!name) return;
 
-  const absorbed = await readAbsorbed(sheet);
+  const target = await collectiveSheet(sheet);
+  const absorbed = await readAbsorbed(target);
   if (absorbed.names.has(name)) return;
 
   const [cards, changes] = await Promise.all([
-    markedTrkAssimilationCards(sheet),
-    sheet.getPoolChanges(),
+    markedTrkAssimilationCards(target),
+    target.getPoolChanges(),
   ]);
   const submitted = cards.get(name);
   if (!submitted) {
@@ -55,13 +63,34 @@ export async function addToTrkCollective(
   }
   const printing = await printingFor(changes.rows, name, submitted);
   const poolId = await extendCollective(
-    await readCollectivePoolId(sheet),
+    await readCollectivePoolId(target),
     printing,
   );
-  await writeCollective(sheet, poolId, name, absorbed.nextRow);
+  await writeCollective(target, poolId, name, absorbed.nextRow);
   console.log(
     `[trk] ${name} joined the Borg collective with ${printing.name}: https://sealeddeck.tech/${poolId}`,
   );
+}
+
+/** The workbook whose Borg Collective tab holds the H2 link. */
+async function collectiveSheet(sheet: LeagueSheet): Promise<LeagueSheet> {
+  if (await hasCollectiveTab(sheet.sheetId)) return sheet;
+  if (
+    upcomingSheet &&
+    upcomingSheet.sheetId !== sheet.sheetId &&
+    await hasCollectiveTab(upcomingSheet.sheetId)
+  ) {
+    console.log(
+      "[trk] Borg Collective is on the upcoming sheet; updating that workbook.",
+    );
+    return upcomingSheet;
+  }
+  throw new Error(`No "${TAB}" tab to update.`);
+}
+
+async function hasCollectiveTab(sheetId: string): Promise<boolean> {
+  const titles = await sheetsTabTitles(sheets, sheetId);
+  return titles.includes(TAB);
 }
 
 async function printingFor(
@@ -182,17 +211,23 @@ function withAddedCard(
 async function readAbsorbed(
   sheet: LeagueSheet,
 ): Promise<{ readonly names: ReadonlySet<string>; readonly nextRow: number }> {
-  await ensureCollectiveTab(sheet.sheetId);
-  const data = await sheetsRead(sheets, sheet.sheetId, `'${TAB}'!A:A`);
+  await ensureRecordColumn(sheet.sheetId);
+  const data = await sheetsRead(
+    sheets,
+    sheet.sheetId,
+    `'${TAB}'!${RECORD_COLUMN}:${RECORD_COLUMN}`,
+  );
   const rows = data.values ?? [];
   const header = String(rows[0]?.[0] ?? "").trim();
   if (header && header.toLowerCase() !== ABSORBED_HEADER.toLowerCase()) {
     throw new Error(
-      `${TAB}!A1 is "${header}". Absorbed player names belong under an "${ABSORBED_HEADER}" header.`,
+      `${TAB}!${RECORD_COLUMN}1 is "${header}". Absorbed player names belong under an "${ABSORBED_HEADER}" header.`,
     );
   }
   if (!header) {
-    await sheetsWrite(sheets, sheet.sheetId, HEADER_CELL, [[ABSORBED_HEADER]]);
+    await sheetsWrite(sheets, sheet.sheetId, RECORD_HEADER_CELL, [[
+      ABSORBED_HEADER,
+    ]]);
   }
   const names = new Set<string>();
   let last = 1;
@@ -239,7 +274,7 @@ async function writeCollective(
               values: [[`=HYPERLINK("${url}","${url}")`]],
             },
             {
-              range: `'${TAB}'!A${row}`,
+              range: `'${TAB}'!${RECORD_COLUMN}${row}`,
               values: [[sheetText(name)]],
             },
           ],
@@ -253,15 +288,48 @@ async function writeCollective(
   });
 }
 
-async function ensureCollectiveTab(sheetId: string): Promise<void> {
-  const titles = await sheetsTabTitles(sheets, sheetId);
-  if (titles.includes(TAB)) return;
+/** Column J is past the dashboard grid, so add it and keep it hidden. */
+async function ensureRecordColumn(spreadsheetId: string): Promise<void> {
+  const index = columnIndex(RECORD_COLUMN);
+  const res = await sheets.spreadsheets.get({
+    spreadsheetId,
+    fields: "sheets.properties(title,sheetId,gridProperties.columnCount)",
+  });
+  const tab = res.data.sheets?.find((entry) => entry.properties?.title === TAB);
+  const tabId = tab?.properties?.sheetId;
+  const columns = tab?.properties?.gridProperties?.columnCount ?? 0;
+  if (tabId === undefined || tabId === null) {
+    throw new Error(`No "${TAB}" tab to update.`);
+  }
+  if (columns > index) return;
   await withRetry(async (disable) => {
     try {
       await sheets.spreadsheets.batchUpdate({
-        spreadsheetId: sheetId,
+        spreadsheetId,
         requestBody: {
-          requests: [{ addSheet: { properties: { title: TAB } } }],
+          requests: [
+            {
+              updateSheetProperties: {
+                properties: {
+                  sheetId: tabId,
+                  gridProperties: { columnCount: index + 1 },
+                },
+                fields: "gridProperties.columnCount",
+              },
+            },
+            {
+              updateDimensionProperties: {
+                range: {
+                  sheetId: tabId,
+                  dimension: "COLUMNS",
+                  startIndex: index,
+                  endIndex: index + 1,
+                },
+                properties: { hiddenByUser: true },
+                fields: "hiddenByUser",
+              },
+            },
+          ],
         },
       });
     } catch (err) {
@@ -270,8 +338,6 @@ async function ensureCollectiveTab(sheetId: string): Promise<void> {
       throw err;
     }
   });
-  await sheetsWrite(sheets, sheetId, HEADER_CELL, [[ABSORBED_HEADER]]);
-  await sheetsWrite(sheets, sheetId, LABEL_CELL, [["Collective"]]);
 }
 
 function sheetText(name: string): string {
