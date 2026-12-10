@@ -252,6 +252,7 @@ export async function announceTrkMatches(
         ? assimilationMessage(
           loserMention,
           winnerMention,
+          givenName(loserInfo.Name || loserName),
           await assimilationCard(loserName),
         )
         : `${loserMention} was defeated ${match.Result} by ${winnerMention}.`;
@@ -335,6 +336,7 @@ async function announceTrkEntropy(
   channel: TextChannel,
   players: readonly {
     Identification: string;
+    Name: string;
     Losses: number;
     "Discord ID": string;
   }[],
@@ -373,6 +375,7 @@ async function announceTrkEntropy(
       ? assimilationMessage(
         mention,
         "ENTROPY",
+        givenName(loserInfo.Name || loserName),
         await assimilationCard(loserName),
       )
       : `${mention} was defeated by ENTROPY.`;
@@ -416,18 +419,27 @@ async function announceTrkEntropy(
 }
 
 /**
- * `<@loser> was assimilated by <@winner>. The Borg have acquired their [Card](scryfall).`
+ * `<@loser> was eliminated by <@winner>. The Borg have assimilated James and acquired their [Card](scryfall).`
  * The link is a Scryfall exact-name search, `!"Card Name"`, so it opens in a browser.
- * With no marked Assimilation card, the second sentence is left off.
+ * With no marked Assimilation card, the acquisition clause is left off.
  */
 function assimilationMessage(
   loser: string,
   winner: string,
+  name: string,
   card: string | undefined,
 ): string {
-  const line = `${loser} was assimilated by ${winner}.`;
-  if (!card) return line;
-  return `${line} The Borg have acquired their ${scryfallCardLink(card)}.`;
+  const line = `${loser} was eliminated by ${winner}.`;
+  if (!name) return line;
+  if (!card) return `${line} The Borg have assimilated ${name}.`;
+  return `${line} The Borg have assimilated ${name} and acquired their ${
+    scryfallCardLink(card)
+  }.`;
+}
+
+/** First word of the player Name column, so "Aaron B" is "Aaron". */
+function givenName(name: string): string {
+  return name.trim().split(/\s+/)[0] ?? "";
 }
 
 /** One Assimilation read, shared by every elimination in this pass. */
