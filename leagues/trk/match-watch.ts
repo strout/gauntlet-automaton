@@ -7,7 +7,10 @@ import {
   type MatchAnnouncer,
 } from "../../match_announcer.ts";
 import { MATCHTYPE, ROWNUM } from "../../standings.ts";
-import { checkTrkAssimilation } from "./assimilation.ts";
+import {
+  checkTrkAssimilation,
+  markedTrkAssimilationCards,
+} from "./assimilation.ts";
 import { addToTrkCollective } from "./collective.ts";
 import {
   offerTrkPlanet,
@@ -121,6 +124,7 @@ export async function announceTrkMatches(
     }
 
     await resumeTrkPlanets(client, sheet, packGenChannel, losses);
+    const assimilationCard = assimilationCards(sheet);
 
     for (const match of matches.rows) {
       if (match[MATCHTYPE] !== "match") continue;
@@ -245,7 +249,11 @@ export async function announceTrkMatches(
         loserInfo.Losses,
       );
       let message = eliminated
-        ? `${loserMention} was eliminated by ${winnerMention}.`
+        ? assimilationMessage(
+          loserMention,
+          winnerMention,
+          await assimilationCard(loserName),
+        )
         : `${loserMention} was defeated ${match.Result} by ${winnerMention}.`;
 
       if (match.Notes) {
@@ -310,6 +318,7 @@ export async function announceTrkMatches(
       packGenChannel,
       players.rows,
       losses,
+      assimilationCard,
     );
   } catch (e) {
     console.error("[trk] Error in announceTrkMatches:", e);
@@ -330,6 +339,7 @@ async function announceTrkEntropy(
     "Discord ID": string;
   }[],
   losses: readonly TrkLoss[],
+  assimilationCard: (name: string) => Promise<string | undefined>,
 ): Promise<void> {
   const ordinals = lossOrdinals(losses);
   for (const loss of losses) {
@@ -360,7 +370,11 @@ async function announceTrkEntropy(
     const mention = `<@!${loserId}>`;
     const eliminated = ordinal >= CONFIG.MAX_LOSSES;
     const message = eliminated
-      ? `${mention} was eliminated by ENTROPY.`
+      ? assimilationMessage(
+        mention,
+        "ENTROPY",
+        await assimilationCard(loserName),
+      )
       : `${mention} was defeated by ENTROPY.`;
     try {
       await channel.send(message);
@@ -399,6 +413,47 @@ async function announceTrkEntropy(
     }
     await sheet.setEntropyCell(sheetRow, "Match Announced", true);
   }
+}
+
+/**
+ * `<@loser> was assimilated by <@winner>. The Borg have acquired their [Card](scryfall).`
+ * The link is a Scryfall exact-name search, `!"Card Name"`, so it opens in a browser.
+ * With no marked Assimilation card, the second sentence is left off.
+ */
+function assimilationMessage(
+  loser: string,
+  winner: string,
+  card: string | undefined,
+): string {
+  const line = `${loser} was assimilated by ${winner}.`;
+  if (!card) return line;
+  return `${line} The Borg have acquired their ${scryfallCardLink(card)}.`;
+}
+
+/** One Assimilation read, shared by every elimination in this pass. */
+function assimilationCards(
+  sheet: ReturnType<typeof trkSheet>,
+): (name: string) => Promise<string | undefined> {
+  let cards: ReadonlyMap<string, string> | undefined;
+  return async (name) => {
+    if (!cards) {
+      try {
+        cards = await markedTrkAssimilationCards(sheet);
+      } catch (err) {
+        console.error("[trk] could not read Assimilation cards:", err);
+        cards = new Map();
+      }
+    }
+    return cards.get(name);
+  };
+}
+
+/** Discord link to the Scryfall search `!"card name"`. */
+function scryfallCardLink(card: string): string {
+  const query = `!"${card.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`;
+  const url = `https://scryfall.com/search?q=${encodeURIComponent(query)}`;
+  const label = card.replaceAll("\\", "\\\\").replaceAll("]", "\\]");
+  return `[${label}](${url})`;
 }
 
 function escapeMarkdown(str: string): string {
