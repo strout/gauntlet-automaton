@@ -15,6 +15,7 @@ import {
   hasValidTrkAssimilation,
   validTrkAssimilations,
 } from "./assimilation.ts";
+import { borgSheetRow, setBorgMatchCell } from "./borg-matches.ts";
 import { DM_SENT_COLUMN, trkSheet } from "./constants.ts";
 import {
   countsAsLoss,
@@ -1603,6 +1604,11 @@ async function markDmSent(
 ): Promise<void> {
   if (matchRow < 0) {
     await sheet.setEntropyCell(-matchRow, "DM Sent", true);
+    return;
+  }
+  const borgRow = borgSheetRow(matchRow);
+  if (borgRow !== undefined) {
+    await setBorgMatchCell(sheet, borgRow, "DM Sent", true);
     return;
   }
   await sheet.updateMatchCell(matchRow, DM_SENT_COLUMN, true);
