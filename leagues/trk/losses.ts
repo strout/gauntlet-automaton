@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { type LeagueSheet, ROWNUM } from "../../standings.ts";
+import { type BorgReport, readBorgReports } from "./borg-matches.ts";
 import { DM_SENT_COLUMN } from "./constants.ts";
 
 /**
@@ -20,15 +21,17 @@ const lossExtras = {
   [DM_SENT_COLUMN]: z.unknown().optional(),
 };
 
-/** One read of Matches and one read of Entropy. */
+/** One read of Matches, Entropy, and Borg Matches. */
 export async function readTrkLossSheets(sheet: LeagueSheet) {
-  const [matches, entropy] = await Promise.all([
+  const [matches, entropy, borg] = await Promise.all([
     sheet.getMatches(lossExtras),
     sheet.getEntropy(lossExtras),
+    readBorgReports(sheet),
   ]);
   return {
     matches,
-    losses: combineTrkLosses(matches.rows, entropy.rows),
+    borg,
+    losses: combineTrkLosses(matches.rows, entropy.rows, borg),
   };
 }
 
@@ -40,10 +43,14 @@ export function trkLossRows(sheet: LeagueSheet): Promise<TrkLoss[]> {
 export function combineTrkLosses(
   matches: readonly LossSource[],
   entropy: readonly LossSource[],
+  borg: readonly BorgReport[] = [],
 ): TrkLoss[] {
   return [
     ...matches.map((row) => lossFrom(row, row[ROWNUM])),
     ...entropy.map((row) => lossFrom(row, -row[ROWNUM])),
+    ...borg.flatMap((report) =>
+      report.federationWon === false ? [lossFromBorg(report)] : []
+    ),
   ];
 }
 
@@ -53,6 +60,18 @@ interface LossSource {
   readonly "Your Name": string;
   readonly "Loser Name": string;
   readonly "Match Announced": unknown;
+}
+
+/** A Borg win is a loss for the player still in the league. */
+function lossFromBorg(report: BorgReport): TrkLoss {
+  return {
+    [ROWNUM]: report.matchRow,
+    Timestamp: report.timestamp,
+    "Your Name": report.borgPlayer,
+    "Loser Name": report.federationPlayer,
+    "Match Announced": report.announced,
+    "DM Sent": report.dmSent,
+  };
 }
 
 function lossFrom(

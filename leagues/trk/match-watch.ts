@@ -6,11 +6,12 @@ import {
   getMatchAnnouncer,
   type MatchAnnouncer,
 } from "../../match_announcer.ts";
-import { MATCHTYPE, ROWNUM } from "../../standings.ts";
+import { type LeagueSheet, MATCHTYPE, ROWNUM } from "../../standings.ts";
 import {
   checkTrkAssimilation,
   markedTrkAssimilationCards,
 } from "./assimilation.ts";
+import { type BorgReport, setBorgMatchCell } from "./borg-matches.ts";
 import { addToTrkCollective } from "./collective.ts";
 import {
   offerTrkPlanet,
@@ -20,6 +21,12 @@ import {
 } from "./comeback.ts";
 import { MATCH_ANNOUNCED_COLUMN, trkSheet } from "./constants.ts";
 import { assignTrkEntropy } from "./entropy.ts";
+import {
+  FEDERATION_MATCH_CAP,
+  FEDERATION_MATCH_WEEKS,
+  federationMatchesPlayed,
+  livingPlayers,
+} from "./federation-cap.ts";
 import { lossAnnounced, lossOrdinals, readTrkLossSheets } from "./losses.ts";
 import type { TrkLoss } from "./losses.ts";
 
@@ -98,6 +105,7 @@ export async function announceTrkMatches(
     ]);
     const matchTable = loaded.matches;
     const losses = loaded.losses;
+    const living = livingPlayers(players.rows);
 
     const matches = {
       rows: matchTable.rows,
@@ -266,14 +274,22 @@ export async function announceTrkMatches(
           `\n${winnerMention} is on a ${winnerInfo.Streak} win streak!`;
       }
 
-      const winnerMatchesPlayed = winnerInfo.Wins + winnerInfo.Losses;
-      const loserMatchesPlayed = loserInfo.Wins + loserInfo.Losses;
-      if (currentQuota && winnerMatchesPlayed >= currentQuota.matchesMax) {
-        message += `\n${winnerMention} is done for the week.`;
-      }
-      if (currentQuota && loserMatchesPlayed >= currentQuota.matchesMax) {
-        message += `\n${loserMention} is done for the week.`;
-      }
+      message += weekCapLine(
+        winnerMention,
+        winnerName,
+        winnerInfo.Wins + winnerInfo.Losses,
+        currentQuota,
+        matches.rows,
+        living,
+      );
+      message += weekCapLine(
+        loserMention,
+        loserName,
+        loserInfo.Wins + loserInfo.Losses,
+        currentQuota,
+        matches.rows,
+        living,
+      );
 
       try {
         await packGenChannel.send(message);
@@ -313,6 +329,15 @@ export async function announceTrkMatches(
         true,
       );
     }
+    await announceTrkBorgMatches(
+      client,
+      sheet,
+      packGenChannel,
+      players.rows,
+      loaded.borg,
+      losses,
+      assimilationCard,
+    );
     await announceTrkEntropy(
       client,
       sheet,
@@ -323,6 +348,121 @@ export async function announceTrkMatches(
     );
   } catch (e) {
     console.error("[trk] Error in announceTrkMatches:", e);
+  }
+}
+
+/**
+ * Borg Matches. A win by the player still in the league is only announced.
+ * A loss is a normal loss: comeback pack, planet, and elimination.
+ */
+async function announceTrkBorgMatches(
+  client: Client,
+  sheet: LeagueSheet,
+  channel: TextChannel,
+  players: readonly {
+    Identification: string;
+    Name: string;
+    Losses: number;
+    "Discord ID": string;
+  }[],
+  reports: readonly BorgReport[],
+  losses: readonly TrkLoss[],
+  assimilationCard: (name: string) => Promise<string | undefined>,
+): Promise<void> {
+  for (const report of reports) {
+    if (lossAnnounced(report.announced)) continue;
+    const federation = players.find((player) =>
+      player.Identification === report.federationPlayer
+    );
+    const federationId = `${federation?.["Discord ID"] ?? ""}`.trim();
+    if (!federation || !federationId) {
+      console.warn(
+        `[trk] Borg Matches row ${report.sheetRow}: missing player info for ${report.federationPlayer}`,
+      );
+      await channel.send(
+        `Error (Borg Matches row ${report.sheetRow}): could not find standings info for ${report.federationPlayer}. CC: <@!${CONFIG.OWNER_ID}>`,
+      );
+      await setBorgMatchCell(
+        sheet,
+        report.sheetRow,
+        "Match Announced",
+        "Error: Missing Player Info",
+      );
+      continue;
+    }
+    if (report.federationWon === undefined) {
+      await channel.send(
+        `Error (Borg Matches row ${report.sheetRow}): could not tell who won (${report.federationPlayer} vs ${report.borgPlayer}). CC: <@!${CONFIG.OWNER_ID}>`,
+      );
+      await setBorgMatchCell(
+        sheet,
+        report.sheetRow,
+        "Match Announced",
+        "Error: Unknown winner",
+      );
+      continue;
+    }
+
+    const borg = players.find((player) =>
+      player.Identification === report.borgPlayer
+    );
+    const borgId = `${borg?.["Discord ID"] ?? ""}`.trim();
+    const federationMention = `<@!${federationId}>`;
+    const borgMention = borgId ? `<@!${borgId}>` : report.borgPlayer;
+    const eliminated = !report.federationWon &&
+      federation.Losses >= CONFIG.MAX_LOSSES;
+    let message = report.federationWon
+      ? `${borgMention} was defeated ${report.result} by ${federationMention}.`
+      : eliminated
+      ? assimilationMessage(
+        federationMention,
+        borgMention,
+        givenName(federation.Name || report.federationPlayer),
+        await assimilationCard(report.federationPlayer),
+      )
+      : `${federationMention} was defeated ${report.result} by ${borgMention}.`;
+    if (report.notes) {
+      message += `\n> ${escapeMarkdown(report.notes)}`;
+    }
+
+    try {
+      await channel.send(message);
+      if (!report.federationWon) {
+        const remindBorg = await trkNeedsBorgCardReminder(
+          sheet,
+          report.federationPlayer,
+          federation.Losses,
+        );
+        if (eliminated) {
+          try {
+            await addToTrkCollective(sheet, report.federationPlayer);
+          } catch (err) {
+            console.error(
+              `[trk] collective update failed for ${report.federationPlayer}:`,
+              err,
+            );
+          }
+        } else {
+          await offerTrkPlanet({
+            client,
+            channel,
+            sheet,
+            identification: report.federationPlayer,
+            discordId: federationId,
+            opponent: report.borgPlayer,
+            matchRow: report.matchRow,
+            losses,
+          });
+        }
+        if (remindBorg) {
+          await remindTrkBorgCard(client, federationId, channel);
+        }
+      }
+    } catch (err) {
+      console.error("[trk] Failed to send Borg match announcement:", err);
+      continue;
+    }
+    await setBorgMatchCell(sheet, report.sheetRow, "Match Announced", true);
   }
 }
 
@@ -458,6 +598,42 @@ function assimilationCards(
     }
     return cards.get(name);
   };
+}
+
+/**
+ * Weeks 5 and 6 say when a player has used their 3 matches against players
+ * still in the league. Other weeks keep the cumulative weekly max.
+ */
+function weekCapLine(
+  mention: string,
+  identification: string,
+  matchesPlayed: number,
+  quota:
+    | { week: number; fromDate: number; toDate: number; matchesMax: number }
+    | undefined,
+  matches: readonly {
+    Timestamp: number;
+    "Your Name": string;
+    "Loser Name": string;
+    "Match Announced": unknown;
+  }[],
+  living: ReadonlySet<string>,
+): string {
+  if (!quota) return "";
+  if (FEDERATION_MATCH_WEEKS.has(quota.week)) {
+    const played = federationMatchesPlayed(
+      identification,
+      matches,
+      quota,
+      living,
+    );
+    if (played < FEDERATION_MATCH_CAP) return "";
+    return `\n${mention} has played their 3 matches against players still in the Federation.`;
+  }
+  if (matchesPlayed >= quota.matchesMax) {
+    return `\n${mention} is done for the week.`;
+  }
+  return "";
 }
 
 /** Discord link to the Scryfall search `!"card name"`. */

@@ -2,6 +2,12 @@ import * as djs from "discord.js";
 import { z } from "zod";
 import { CONFIG } from "./config.ts";
 import { mutex } from "./mutex.ts";
+import {
+  FEDERATION_MATCH_CAP,
+  FEDERATION_MATCH_WEEKS,
+  federationMatchesPlayed,
+  livingPlayers,
+} from "./leagues/trk/federation-cap.ts";
 import { liveSheet } from "./standings.ts";
 
 /**
@@ -16,6 +22,10 @@ import { liveSheet } from "./standings.ts";
  * include it. Zero or less means this match would put them over the weekly
  * cap (or they are already over). The match reporter still rejects a row
  * whose value is negative after the match has been counted.
+ *
+ * In TRK weeks 5 and 6 a player may also take only 3 matches against other
+ * players who are still in the league. That cap is counted from the Matches
+ * tab and does not include Borg Matches.
  */
 
 const MATCHES_UNDER_MAX = "MATCHES <Max";
@@ -320,6 +330,34 @@ async function playBlock(
       reason:
         "you are at your match limit for the week, so this match would be an overplay",
     };
+  }
+  try {
+    const week = await liveSheet.calculateCurrentWeek();
+    if (FEDERATION_MATCH_WEEKS.has(week)) {
+      const [quotas, matchTable] = await Promise.all([
+        liveSheet.getQuotas(),
+        liveSheet.getMatches({ "Match Announced": z.unknown() }),
+      ]);
+      const quota = quotas.find((item) => item.week === week);
+      if (quota) {
+        const played = federationMatchesPlayed(
+          who,
+          matchTable.rows,
+          quota,
+          livingPlayers(players),
+        );
+        if (played >= FEDERATION_MATCH_CAP) {
+          return {
+            who,
+            reason:
+              "you have already played 3 matches against players still in the Federation this week",
+          };
+        }
+      }
+    }
+  } catch (err) {
+    console.error("[lfm] Could not read federation matches:", err);
+    return "unreadable";
   }
   return undefined;
 }
