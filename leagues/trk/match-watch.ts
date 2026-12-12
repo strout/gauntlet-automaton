@@ -411,16 +411,18 @@ async function announceTrkBorgMatches(
     const borgMention = borgId ? `<@!${borgId}>` : report.borgPlayer;
     const eliminated = !report.federationWon &&
       federation.Losses >= CONFIG.MAX_LOSSES;
-    let message = report.federationWon
-      ? `${borgMention} was defeated ${report.result} by ${federationMention}.`
-      : eliminated
+    const borgSide = `${borgMention} of the Borg`;
+    const federationSide = `${federationMention} of the Federation`;
+    let message = eliminated
       ? assimilationMessage(
-        federationMention,
-        borgMention,
+        federationSide,
+        borgSide,
         givenName(federation.Name || report.federationPlayer),
         await assimilationCard(report.federationPlayer),
       )
-      : `${federationMention} was defeated ${report.result} by ${borgMention}.`;
+      : report.federationWon
+      ? `${borgSide} was defeated ${report.result} by ${federationSide}.`
+      : `${federationSide} was defeated ${report.result} by ${borgSide}.`;
     if (report.notes) {
       message += `\n> ${escapeMarkdown(report.notes)}`;
     }
