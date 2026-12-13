@@ -22,9 +22,10 @@ import {
 import { MATCH_ANNOUNCED_COLUMN, trkSheet } from "./constants.ts";
 import { assignTrkEntropy } from "./entropy.ts";
 import {
-  FEDERATION_MATCH_CAP,
+  borgMatchesPlayed,
+  borgMatchesStillNeeded,
   FEDERATION_MATCH_WEEKS,
-  federationMatchesPlayed,
+  federationMatchOverplayed,
   livingPlayers,
 } from "./federation-cap.ts";
 import { lossAnnounced, lossOrdinals, readTrkLossSheets } from "./losses.ts";
@@ -234,6 +235,40 @@ export async function announceTrkMatches(
         const remaining = player[MATCHES_UNDER_MAX];
         return remaining !== null && remaining < 0;
       });
+      const federationOverplay = currentQuota &&
+          FEDERATION_MATCH_WEEKS.has(currentQuota.week)
+        ? [winnerInfo, loserInfo].filter((player) => {
+          const opponentName = player.Identification === winnerName
+            ? loserName
+            : winnerName;
+          if (!living.has(opponentName)) return false;
+          const remaining = player[MATCHES_UNDER_MAX];
+          if (remaining === null) return false;
+          const borgPlayed = borgMatchesPlayed(
+            player.Identification,
+            loaded.borg,
+            currentQuota,
+          );
+          return federationMatchOverplayed(remaining, borgPlayed);
+        })
+        : [];
+      if (federationOverplay.length > 0) {
+        const lines = federationOverplay.map((player) =>
+          `* <@!${
+            player["Discord ID"]
+          }> has to save their remaining matches for the Borg.`
+        );
+        await packGenChannel.send(
+          `Match report rejected (Row ${match[ROWNUM]}):\n${lines.join("\n")}`,
+        );
+        await announcer.markMatchHandled(
+          matches,
+          match,
+          MATCH_ANNOUNCED_COLUMN,
+          "Rejected: Federation overplay",
+        );
+        continue;
+      }
       if (overLimit.length > 0) {
         const lines = overLimit.map((player) =>
           `* <@!${player["Discord ID"]}> is at their match limit for the week.`
@@ -278,17 +313,19 @@ export async function announceTrkMatches(
         winnerMention,
         winnerName,
         winnerInfo.Wins + winnerInfo.Losses,
+        winnerInfo[MATCHES_UNDER_MAX],
         currentQuota,
-        matches.rows,
-        living,
+        living.has(loserName),
+        loaded.borg,
       );
       message += weekCapLine(
         loserMention,
         loserName,
         loserInfo.Wins + loserInfo.Losses,
+        loserInfo[MATCHES_UNDER_MAX],
         currentQuota,
-        matches.rows,
-        living,
+        living.has(winnerName),
+        loaded.borg,
       );
 
       try {
@@ -603,34 +640,34 @@ function assimilationCards(
 }
 
 /**
- * Weeks 5 and 6 say when a player has used their 3 matches against players
- * still in the league. Other weeks keep the cumulative weekly max.
+ * Weeks 5 and 6 say when every match still under the max has to be against
+ * the Borg. Other weeks keep the cumulative weekly max.
+ * `remaining` already includes the match being announced.
  */
 function weekCapLine(
   mention: string,
   identification: string,
   matchesPlayed: number,
+  remaining: number | null,
   quota:
     | { week: number; fromDate: number; toDate: number; matchesMax: number }
     | undefined,
-  matches: readonly {
-    Timestamp: number;
-    "Your Name": string;
-    "Loser Name": string;
-    "Match Announced": unknown;
-  }[],
-  living: ReadonlySet<string>,
+  againstFederation: boolean,
+  reports: readonly BorgReport[],
 ): string {
   if (!quota) return "";
   if (FEDERATION_MATCH_WEEKS.has(quota.week)) {
-    const played = federationMatchesPlayed(
-      identification,
-      matches,
-      quota,
-      living,
+    if (!againstFederation || remaining === null || remaining <= 0) {
+      if (matchesPlayed >= quota.matchesMax) {
+        return `\n${mention} is done for the week.`;
+      }
+      return "";
+    }
+    const stillNeeded = borgMatchesStillNeeded(
+      borgMatchesPlayed(identification, reports, quota),
     );
-    if (played < FEDERATION_MATCH_CAP) return "";
-    return `\n${mention} has played their 3 matches against players still in the Federation.`;
+    if (remaining > stillNeeded) return "";
+    return `\n${mention} has no Federation matches remaining. Their other matches must be against the Borg.`;
   }
   if (matchesPlayed >= quota.matchesMax) {
     return `\n${mention} is done for the week.`;
