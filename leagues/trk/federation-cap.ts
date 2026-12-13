@@ -2,12 +2,12 @@ import { CONFIG } from "../../config.ts";
 import { countsAsLoss } from "./losses.ts";
 
 /**
- * In these weeks a player still in the league may play only this many matches
- * against other players who are also still in. The rest of the weekly max is
- * played against the Borg and reported on Borg Matches.
+ * Weeks 5 and 6. Two matches that week are against the Borg. Any matches
+ * left under the cumulative max, including ones carried over from an earlier
+ * week, can be against players still in the Federation.
  */
 export const FEDERATION_MATCH_WEEKS: ReadonlySet<number> = new Set([5, 6]);
-export const FEDERATION_MATCH_CAP = 3;
+export const BORG_MATCHES_REQUIRED = 2;
 
 interface Standing {
   readonly Identification: string;
@@ -15,16 +15,17 @@ interface Standing {
   readonly "TOURNAMENT STATUS": string;
 }
 
-export interface FederationMatch {
-  readonly Timestamp: number;
-  readonly "Your Name": string;
-  readonly "Loser Name": string;
-  readonly "Match Announced": unknown;
-}
-
 export interface WeekWindow {
   readonly fromDate: number;
   readonly toDate: number;
+}
+
+interface BorgMatch {
+  readonly timestamp: number;
+  readonly federationPlayer: string;
+  /** Undefined when the winner cell is not a Borg or Federation result. */
+  readonly federationWon: boolean | undefined;
+  readonly announced: unknown;
 }
 
 /** True when this player is out of the league and plays as part of the Borg. */
@@ -44,39 +45,48 @@ export function livingPlayers(
   return names;
 }
 
-/**
- * Matches on the Matches tab, in this week, against an opponent who is still
- * not eliminated. Rejected rows are left out. Borg Matches are not in this list.
- */
-export function federationMatchesPlayed(
+/** Borg Matches this week in which this player represented the Federation. */
+export function borgMatchesPlayed(
   identification: string,
-  matches: readonly FederationMatch[],
+  reports: readonly BorgMatch[],
   week: WeekWindow,
-  living: ReadonlySet<string>,
 ): number {
   let count = 0;
-  for (const match of matches) {
-    if (match.Timestamp < week.fromDate || match.Timestamp > week.toDate) {
+  for (const report of reports) {
+    if (report.federationPlayer !== identification) continue;
+    if (report.timestamp < week.fromDate || report.timestamp > week.toDate) {
       continue;
     }
-    if (!countsAsLoss(match["Match Announced"])) continue;
-    const opponent = opponentOf(
-      identification,
-      match["Your Name"],
-      match["Loser Name"],
-    );
-    if (!opponent || !living.has(opponent)) continue;
+    if (report.federationWon === undefined) continue;
+    if (!countsAsLoss(report.announced)) continue;
     count++;
   }
   return count;
 }
 
-function opponentOf(
-  player: string,
-  winner: string,
-  loser: string,
-): string | undefined {
-  if (winner === player) return loser;
-  if (loser === player) return winner;
-  return undefined;
+/** Borg matches still required this week. Extra matches already played do not add a debt. */
+export function borgMatchesStillNeeded(played: number): number {
+  return Math.max(0, BORG_MATCHES_REQUIRED - played);
+}
+
+/**
+ * `remaining` is MATCHES <Max before this match is on the sheet. The match
+ * fits when one Federation game would still leave the Borg matches unplayed.
+ */
+export function federationMatchFits(
+  remaining: number,
+  borgPlayed: number,
+): boolean {
+  return remaining > borgMatchesStillNeeded(borgPlayed);
+}
+
+/**
+ * `remaining` already includes the reported match. The match overplayed the
+ * Federation when fewer slots are left than Borg matches still required.
+ */
+export function federationMatchOverplayed(
+  remaining: number,
+  borgPlayed: number,
+): boolean {
+  return remaining < borgMatchesStillNeeded(borgPlayed);
 }

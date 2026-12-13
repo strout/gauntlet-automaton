@@ -2,11 +2,11 @@ import * as djs from "discord.js";
 import { z } from "zod";
 import { CONFIG } from "./config.ts";
 import { mutex } from "./mutex.ts";
+import { readBorgReports } from "./leagues/trk/borg-matches.ts";
 import {
-  FEDERATION_MATCH_CAP,
+  borgMatchesPlayed,
   FEDERATION_MATCH_WEEKS,
-  federationMatchesPlayed,
-  livingPlayers,
+  federationMatchFits,
 } from "./leagues/trk/federation-cap.ts";
 import { liveSheet } from "./standings.ts";
 
@@ -23,9 +23,10 @@ import { liveSheet } from "./standings.ts";
  * cap (or they are already over). The match reporter still rejects a row
  * whose value is negative after the match has been counted.
  *
- * In TRK weeks 5 and 6 a player may also take only 3 matches against other
- * players who are still in the league. That cap is counted from the Matches
- * tab and does not include Borg Matches.
+ * In TRK weeks 5 and 6 two matches must be against the Borg. A Federation
+ * match is refused when the slots left under the weekly max are already
+ * reserved for those Borg matches. Matches carried over from an earlier
+ * short week can still be played against the Federation.
  */
 
 const MATCHES_UNDER_MAX = "MATCHES <Max";
@@ -334,23 +335,17 @@ async function playBlock(
   try {
     const week = await liveSheet.calculateCurrentWeek();
     if (FEDERATION_MATCH_WEEKS.has(week)) {
-      const [quotas, matchTable] = await Promise.all([
+      const [quotas, reports] = await Promise.all([
         liveSheet.getQuotas(),
-        liveSheet.getMatches({ "Match Announced": z.unknown() }),
+        readBorgReports(liveSheet),
       ]);
       const quota = quotas.find((item) => item.week === week);
       if (quota) {
-        const played = federationMatchesPlayed(
-          who,
-          matchTable.rows,
-          quota,
-          livingPlayers(players),
-        );
-        if (played >= FEDERATION_MATCH_CAP) {
+        const played = borgMatchesPlayed(who, reports, quota);
+        if (!federationMatchFits(remaining, played)) {
           return {
             who,
-            reason:
-              "you have already played 3 matches against players still in the Federation this week",
+            reason: "your remaining matches have to be against the Borg",
           };
         }
       }
