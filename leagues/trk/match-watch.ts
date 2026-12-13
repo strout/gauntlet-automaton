@@ -6,7 +6,7 @@ import {
   getMatchAnnouncer,
   type MatchAnnouncer,
 } from "../../match_announcer.ts";
-import { type LeagueSheet, MATCHTYPE, ROWNUM } from "../../standings.ts";
+import { type LeagueSheet, MATCHTYPE, ROW, ROWNUM } from "../../standings.ts";
 import {
   checkTrkAssimilation,
   markedTrkAssimilationCards,
@@ -27,6 +27,7 @@ import {
   FEDERATION_MATCH_WEEKS,
   federationMatchOverplayed,
   livingPlayers,
+  playerIsEliminated,
 } from "./federation-cap.ts";
 import { lossAnnounced, lossOrdinals, readTrkLossSheets } from "./losses.ts";
 import type { TrkLoss } from "./losses.ts";
@@ -39,6 +40,12 @@ const ENTROPY_EVERY = 20;
 
 /** Player Database column: matches still allowed under this week's max. */
 const MATCHES_UNDER_MAX = "MATCHES <Max";
+/**
+ * Written when a reported Federation match used a slot reserved for the Borg.
+ * The Player Database formula sets MATCHES <Max to 0 at 11 losses, so an
+ * eliminating loss used to be marked with this and then skipped.
+ */
+const FEDERATION_OVERPLAY_MARK = "Rejected: Federation overplay";
 
 const playerExtras = {
   [MATCHES_UNDER_MAX]: z.unknown().transform((value): number | null => {
@@ -137,7 +144,15 @@ export async function announceTrkMatches(
 
     for (const match of matches.rows) {
       if (match[MATCHTYPE] !== "match") continue;
-      if (match[MATCH_ANNOUNCED_COLUMN]) continue;
+      const announcedColumn =
+        matches.headerColumns.match[MATCH_ANNOUNCED_COLUMN];
+      const announcedRaw = announcedColumn === undefined
+        ? undefined
+        : match[ROW][announcedColumn];
+      // An earlier pass rejected this row because 11 losses zeros MATCHES <Max.
+      // Open it again so the elimination can still be announced.
+      const reopenElimination = announcedRaw === FEDERATION_OVERPLAY_MARK;
+      if (match[MATCH_ANNOUNCED_COLUMN] && !reopenElimination) continue;
 
       const winnerName = match["Your Name"];
       const loserName = match["Loser Name"];
@@ -194,6 +209,8 @@ export async function announceTrkMatches(
 
       const winnerMention = `<@!${winnerId}>`;
       const loserMention = `<@!${loserId}>`;
+      const eliminated = loserInfo.Losses >= CONFIG.MAX_LOSSES;
+      if (reopenElimination && !eliminated) continue;
 
       const currentQuota = quotas.find((q) =>
         q.fromDate <= timestamp && q.toDate >= timestamp
@@ -238,6 +255,8 @@ export async function announceTrkMatches(
       const federationOverplay = currentQuota &&
           FEDERATION_MATCH_WEEKS.has(currentQuota.week)
         ? [winnerInfo, loserInfo].filter((player) => {
+          // 11 losses forces MATCHES <Max to 0. That is not a Borg reservation.
+          if (playerIsEliminated(player)) return false;
           const opponentName = player.Identification === winnerName
             ? loserName
             : winnerName;
@@ -265,7 +284,7 @@ export async function announceTrkMatches(
           matches,
           match,
           MATCH_ANNOUNCED_COLUMN,
-          "Rejected: Federation overplay",
+          FEDERATION_OVERPLAY_MARK,
         );
         continue;
       }
@@ -285,7 +304,6 @@ export async function announceTrkMatches(
         continue;
       }
 
-      const eliminated = loserInfo.Losses >= CONFIG.MAX_LOSSES;
       const remindBorg = await trkNeedsBorgCardReminder(
         sheet,
         loserName,
