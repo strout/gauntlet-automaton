@@ -9,7 +9,7 @@ import {
   tileRareImages,
 } from "../../scryfall.ts";
 import { fetchSealedDeck, type SealedDeckEntry } from "../../sealeddeck.ts";
-import { mb1Sheet } from "./constants.ts";
+import { MB1_UNWRAP_OPENS_AT, mb1Sheet } from "./constants.ts";
 import {
   assignPool,
   readPoolList,
@@ -51,6 +51,12 @@ export const mb1UnwrapHandler: Handler<djs.Message> = async (
 };
 
 async function unwrap(message: djs.Message, surprise: boolean): Promise<void> {
+  if (Date.now() < MB1_UNWRAP_OPENS_AT) {
+    await message.reply(
+      "Pools open at 2:00 PM PST on December 22. Come back then to unwrap.",
+    );
+    return;
+  }
   if (message.channelId !== CONFIG.GENERAL_CHAT_CHANNEL_ID) {
     await message.reply(
       `Unwrap a pool in <#${CONFIG.GENERAL_CHAT_CHANNEL_ID}>.`,
