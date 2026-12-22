@@ -22,6 +22,7 @@ const RARE_RARITIES = new Set(["rare", "mythic", "special", "bonus"]);
 
 /**
  * `!unwrap <number>` in #general-chat claims a pre-rolled pool.
+ * `!unwrap-surprise` claims a random pool that is still wrapped.
  * `!exchange` and `!cancel-exchange` in a DM mark or clear Exchanged.
  */
 export const mb1UnwrapHandler: Handler<djs.Message> = async (
@@ -31,13 +32,14 @@ export const mb1UnwrapHandler: Handler<djs.Message> = async (
   if (message.author.bot) return;
   const command = message.content.trim().split(/\s+/)[0]?.toLowerCase();
   if (
-    command !== "!unwrap" && command !== "!exchange" &&
-    command !== "!cancel-exchange"
+    command !== "!unwrap" && command !== "!unwrap-surprise" &&
+    command !== "!exchange" && command !== "!cancel-exchange"
   ) return;
   handle.claim();
   try {
     using _lock = await acquireLock();
-    if (command === "!unwrap") await unwrap(message);
+    if (command === "!unwrap") await unwrap(message, false);
+    else if (command === "!unwrap-surprise") await unwrap(message, true);
     else await exchange(message, command === "!exchange");
   } catch (err) {
     console.error("[mb1] pool command failed:", err);
@@ -48,19 +50,27 @@ export const mb1UnwrapHandler: Handler<djs.Message> = async (
   }
 };
 
-async function unwrap(message: djs.Message): Promise<void> {
+async function unwrap(message: djs.Message, surprise: boolean): Promise<void> {
   if (message.channelId !== CONFIG.GENERAL_CHAT_CHANNEL_ID) {
     await message.reply(
       `Unwrap a pool in <#${CONFIG.GENERAL_CHAT_CHANNEL_ID}>.`,
     );
     return;
   }
-  const match = message.content.trim().match(/^!unwrap\s+(\d+)$/i);
-  if (!match) {
-    await message.reply("Usage: `!unwrap <number>`.");
-    return;
+  let number: number | undefined;
+  if (surprise) {
+    if (!/^!unwrap-surprise$/i.test(message.content.trim())) {
+      await message.reply("Usage: `!unwrap-surprise`.");
+      return;
+    }
+  } else {
+    const match = message.content.trim().match(/^!unwrap\s+(\d+)$/i);
+    if (!match) {
+      await message.reply("Usage: `!unwrap <number>`.");
+      return;
+    }
+    number = Number(match[1]);
   }
-  const number = Number(match[1]);
   const sheet = mb1Sheet();
   const players = await sheet.getPlayers();
   const player = players.rows.find((row) =>
@@ -79,9 +89,9 @@ async function unwrap(message: djs.Message): Promise<void> {
   );
   if (mine) {
     await message.reply(
-      mine.number === number
-        ? `You already unwrapped pool **${mine.number}**.`
-        : `You already unwrapped pool **${mine.number}**. One present each.`,
+      number !== undefined && mine.number !== number
+        ? `You already unwrapped pool **${mine.number}**. One present each.`
+        : `You already unwrapped pool **${mine.number}**.`,
     );
     return;
   }
@@ -95,42 +105,54 @@ async function unwrap(message: djs.Message): Promise<void> {
     return;
   }
 
-  const pool = list.pools.find((row) => row.number === number);
-  if (!pool) {
-    const highest = list.pools.reduce(
-      (max, row) => Math.max(max, row.number),
-      0,
-    );
-    await message.reply(
-      highest > 0
-        ? `There is no pool **${number}**. The pools are numbered **1** through **${highest}**.`
-        : `There is no pool **${number}**.`,
-    );
-    return;
+  const open = list.pools.filter((row) => !row.assignedTo && row.poolId);
+  let pool: WrappedPool | undefined;
+  if (surprise) {
+    if (open.length === 0) {
+      await message.reply("Every pool has already been unwrapped.");
+      return;
+    }
+    pool = open[Math.floor(Math.random() * open.length)];
+  } else {
+    pool = list.pools.find((row) => row.number === number);
+    if (!pool) {
+      const highest = list.pools.reduce(
+        (max, row) => Math.max(max, row.number),
+        0,
+      );
+      await message.reply(
+        highest > 0
+          ? `There is no pool **${number}**. The pools are numbered **1** through **${highest}**.`
+          : `There is no pool **${number}**.`,
+      );
+      return;
+    }
+    if (pool.assignedTo) {
+      await message.reply(alreadyUnwrapped(open));
+      return;
+    }
+    if (!pool.poolId) {
+      await message.reply(`Pool **${number}** isn't ready to unwrap yet.`);
+      return;
+    }
   }
-  if (pool.assignedTo) {
-    await message.reply(alreadyUnwrapped(
-      list.pools.filter((row) => !row.assignedTo && row.poolId),
-    ));
-    return;
-  }
-  if (!pool.poolId) {
-    await message.reply(`Pool **${number}** isn't ready to unwrap yet.`);
-    return;
-  }
+  if (!pool?.poolId) return;
+  const claimed = pool.number;
 
-  const ack = await message.reply(`Unwrapping pool **${number}**…`);
+  const ack = await message.reply(
+    surprise ? "Picking a surprise pool…" : `Unwrapping pool **${claimed}**…`,
+  );
   await assignPool(pool, list.assignedColumn, player.Identification);
   try {
     await sheet.addPoolChange(
       player.Identification,
       "starting pool",
       pool.poolId,
-      `MB1 pool ${number}`,
+      `MB1 pool ${claimed}`,
       pool.poolId,
     );
   } catch (err) {
-    console.error(`[mb1] recording pool ${number} failed:`, err);
+    console.error(`[mb1] recording pool ${claimed} failed:`, err);
     try {
       await assignPool(pool, list.assignedColumn, "");
       await ack.edit(
@@ -150,8 +172,8 @@ async function unwrap(message: djs.Message): Promise<void> {
   const link = pool.link || `https://sealeddeck.tech/${pool.poolId}`;
   await ack.edit(
     posted
-      ? `Ho ho ho! Pool **${number}** is yours, <@${message.author.id}>. I set it down in ${channel}.`
-      : `Pool **${number}** is yours, <@${message.author.id}>, and it's on your sheet. I couldn't post it in ${channel}. ${link}`,
+      ? `Ho ho ho! Pool **${claimed}** is yours, <@${message.author.id}>. I set it down in ${channel}.`
+      : `Pool **${claimed}** is yours, <@${message.author.id}>, and it's on your sheet. I couldn't post it in ${channel}. ${link}`,
   );
 }
 
