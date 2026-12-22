@@ -14,7 +14,10 @@ export const MB1_POOL_LIST_SHEET_ID =
   "1MPhS4MS64Z48zVwvcIt42V_UdxWlz_a6qCErU0b1DYQ";
 export const MB1_POOL_LIST_TAB = "Sheet1";
 
-/** `!unwrap` and `!unwrap-surprise` work on or after 2:00 PM PST, December 22, 2026. */
+/**
+ * `!unwrap` and `!unwrap-surprise` work on or after 2:00 PM PST, December 22, 2026.
+ * League Committee can use them before then.
+ */
 export const MB1_UNWRAP_OPENS_AT = Date.parse("2026-12-22T14:00:00-08:00");
 
 /** One Mystery Booster pack for a non-eliminating loss. */
