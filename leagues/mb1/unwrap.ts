@@ -50,8 +50,9 @@ export const mb1UnwrapHandler: Handler<djs.Message> = async (
     Date.now() < MB1_UNWRAP_OPENS_AT &&
     !await isLeagueCommittee(message)
   ) {
+    const opensAt = Math.floor(MB1_UNWRAP_OPENS_AT / 1000);
     await message.reply(
-      "Pools open at 2:00 PM PST on December 22. Come back then to unwrap.",
+      `Pools open <t:${opensAt}:F>. Come back then to unwrap.`,
     );
     return;
   }
