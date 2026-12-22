@@ -1,8 +1,8 @@
+import { delay } from "@std/async";
 import { Buffer } from "node:buffer";
 import * as djs from "discord.js";
 import { CONFIG } from "../../config.ts";
 import { Handler } from "../../dispatch.ts";
-import { mutex } from "../../mutex.ts";
 import {
   fetchCardsByIdentifier,
   type ScryfallCard,
@@ -17,8 +17,17 @@ import {
   type WrappedPool,
 } from "./pool-list.ts";
 
-const acquireLock = mutex();
 const RARE_RARITIES = new Set(["rare", "mythic", "special", "bonus"]);
+/** Gap between pool commands, so a rush at open does not hit the Sheets quota. */
+const QUEUE_GAP_MS = 5000;
+
+interface QueuedCommand {
+  readonly message: djs.Message;
+  readonly command: string;
+}
+
+const queue: QueuedCommand[] = [];
+let pumping = false;
 
 /**
  * `!unwrap <number>` in #general-chat claims a pre-rolled pool.
@@ -36,27 +45,73 @@ export const mb1UnwrapHandler: Handler<djs.Message> = async (
     command !== "!exchange" && command !== "!cancel-exchange"
   ) return;
   handle.claim();
-  try {
-    using _lock = await acquireLock();
-    if (command === "!unwrap") await unwrap(message, false);
-    else if (command === "!unwrap-surprise") await unwrap(message, true);
-    else await exchange(message, command === "!exchange");
-  } catch (err) {
-    console.error("[mb1] pool command failed:", err);
-    await message.reply("I couldn't finish that. Try again in a moment.")
-      .catch((replyErr) => {
-        console.error("[mb1] pool command reply failed:", replyErr);
-      });
-  }
-};
-
-async function unwrap(message: djs.Message, surprise: boolean): Promise<void> {
-  if (Date.now() < MB1_UNWRAP_OPENS_AT) {
+  if (
+    (command === "!unwrap" || command === "!unwrap-surprise") &&
+    Date.now() < MB1_UNWRAP_OPENS_AT &&
+    !await isLeagueCommittee(message)
+  ) {
     await message.reply(
       "Pools open at 2:00 PM PST on December 22. Come back then to unwrap.",
     );
     return;
   }
+  const waiting = pumping || queue.length > 0;
+  queue.push({ message, command });
+  if (waiting) {
+    await message.reply("You're in line. I'll get to this in a moment.")
+      .catch((err) => {
+        console.error("[mb1] queue reply failed:", err);
+      });
+  }
+  void pump();
+};
+
+/** Runs queued pool commands one at a time, with a pause between them. */
+async function pump(): Promise<void> {
+  if (pumping) return;
+  pumping = true;
+  try {
+    while (queue.length > 0) {
+      const next = queue.shift();
+      if (!next) break;
+      try {
+        if (next.command === "!unwrap") await unwrap(next.message, false);
+        else if (next.command === "!unwrap-surprise") {
+          await unwrap(next.message, true);
+        } else {
+          await exchange(next.message, next.command === "!exchange");
+        }
+      } catch (err) {
+        console.error("[mb1] pool command failed:", err);
+        await next.message.reply(
+          "I couldn't finish that. Try again in a moment.",
+        ).catch((replyErr) => {
+          console.error("[mb1] pool command reply failed:", replyErr);
+        });
+      }
+      if (queue.length > 0) await delay(QUEUE_GAP_MS);
+    }
+  } finally {
+    pumping = false;
+    if (queue.length > 0) void pump();
+  }
+}
+
+async function isLeagueCommittee(message: djs.Message): Promise<boolean> {
+  if (message.member?.roles.cache.has(CONFIG.LEAGUE_COMMITTEE_ROLE_ID)) {
+    return true;
+  }
+  try {
+    const guild = message.guild ??
+      await message.client.guilds.fetch(CONFIG.GUILD_ID);
+    const member = await guild.members.fetch(message.author.id);
+    return member.roles.cache.has(CONFIG.LEAGUE_COMMITTEE_ROLE_ID);
+  } catch {
+    return false;
+  }
+}
+
+async function unwrap(message: djs.Message, surprise: boolean): Promise<void> {
   if (message.channelId !== CONFIG.GENERAL_CHAT_CHANNEL_ID) {
     await message.reply(
       `Unwrap a pool in <#${CONFIG.GENERAL_CHAT_CHANNEL_ID}>.`,
