@@ -625,9 +625,15 @@ export class LeagueSheet {
   ) {
     const LAST_COLUMN = "L";
     const table = await this.readTable("Entropy!A4:" + LAST_COLUMN, 4);
+    // A test sheet, or an older Entropy tab, may not have every extra column.
+    const presentExtras = Object.fromEntries(
+      Object.entries(extras ?? {}).filter(([key]) =>
+        table.headers.includes(key)
+      ),
+    ) as z.ZodRawShape;
     const parsed = parseTable({
       ...entropyInputShape,
-      ...extras,
+      ...presentExtras,
     }, { ...table, rows: table.rows.filter((r) => r["PLAYER 2"]) });
     return {
       ...parsed,
