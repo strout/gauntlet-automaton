@@ -3,7 +3,6 @@ import { Client, TextChannel } from "discord.js";
 import { CONFIG } from "../../config.ts";
 import { getEntropyAnnouncer } from "../../entropy.ts";
 import { getMatchAnnouncer } from "../../match_announcer.ts";
-import { waitForBoosterTutor } from "../../pending.ts";
 import { MATCHTYPE, ROWNUM } from "../../standings.ts";
 import {
   MATCH_ANNOUNCED_COLUMN,
@@ -11,14 +10,18 @@ import {
   MB1_ENTROPY_PACK_CMD,
   mb1Sheet,
 } from "./constants.ts";
+import { mb1PackLinkMessage, waitForMb1Pack } from "./pack.ts";
 
 const POLL_MS = 30_000;
 
-/** Poll MB1 matches and entropy on the upcoming sheet. */
+/** Poll MB1 matches and entropy on the live sheet. */
 export async function watchMb1Matches(client: Client): Promise<never> {
   const sheet = mb1Sheet();
   const announcer = getMatchAnnouncer(sheet, "mb1");
-  const entropy = getEntropyAnnouncer(sheet, "mb1", MB1_ENTROPY_PACK_CMD);
+  const entropy = getEntropyAnnouncer(sheet, "mb1", MB1_ENTROPY_PACK_CMD, {
+    waitForPack: waitForMb1Pack,
+    packLinkMessage: mb1PackLinkMessage,
+  });
 
   while (true) {
     try {
@@ -33,7 +36,8 @@ export async function watchMb1Matches(client: Client): Promise<never> {
 
 /**
  * Unannounced match losses: post `!mb1` for the loser (unless eliminated),
- * wait for Booster Tutor, and record the pack on Pool Changes.
+ * copy the cards from Booster Tutor's report into our own sealeddeck pool,
+ * and record that pack on Pool Changes.
  */
 export async function announceMb1Matches(
   client: Client,
@@ -199,7 +203,7 @@ export async function announceMb1Matches(
 
         if (!eliminated) {
           try {
-            const packResult = await waitForBoosterTutor(
+            const packResult = await waitForMb1Pack(
               Promise.resolve(sentMessage),
             );
             if ("success" in packResult) {
@@ -208,6 +212,9 @@ export async function announceMb1Matches(
                 packResult.success,
                 `Loss against ${winnerName}`,
                 poolChanges,
+              );
+              await packGenChannel.send(
+                mb1PackLinkMessage(loserMention, packResult.success.poolId),
               );
             } else if ("error" in packResult) {
               console.error(

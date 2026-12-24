@@ -1,24 +1,24 @@
 import * as djs from "discord.js";
 import { Buffer } from "node:buffer";
-import { CONFIG } from "../../config.ts";
-import { extractPool, waitForBoosterTutor } from "../../pending.ts";
-import { type ScryfallCard, tileCardImages } from "../../scryfall.ts";
+import { CONFIG } from "../../../config.ts";
+import { extractPool, waitForBoosterTutor } from "../../../pending.ts";
+import { type ScryfallCard, tileCardImages } from "../../../scryfall.ts";
 import {
   makeSealedDeck,
   type SealedDeckEntry,
   type SealedDeckPool,
-} from "../../sealeddeck.ts";
+} from "../../../sealeddeck.ts";
 import {
   getSheetTimeZoneOffsetMs,
   readSheetsDate,
   sheets,
   sheetsWrite,
-} from "../../sheets.ts";
+} from "../../../sheets.ts";
 import {
   type LeagueSheet,
   rebuildPoolContents,
   ROWNUM,
-} from "../../standings.ts";
+} from "../../../standings.ts";
 import { rollTrkLossPack } from "./cards.ts";
 import { lossOrdinals, trkLossRows } from "./losses.ts";
 

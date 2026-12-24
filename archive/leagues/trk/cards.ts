@@ -1,5 +1,5 @@
-import { choice, weightedChoice } from "../../random.ts";
-import { type ScryfallCard, searchCards } from "../../scryfall.ts";
+import { choice, weightedChoice } from "../../../random.ts";
+import { type ScryfallCard, searchCards } from "../../../scryfall.ts";
 
 /**
  * One colorless common per color, so each is drawn at the same rate as that

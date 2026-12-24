@@ -1,5 +1,5 @@
-import { sheets, sheetsTabTitles, sheetsWrite } from "../../sheets.ts";
-import { type LeagueSheet, ROWNUM } from "../../standings.ts";
+import { sheets, sheetsTabTitles, sheetsWrite } from "../../../sheets.ts";
+import { type LeagueSheet, ROWNUM } from "../../../standings.ts";
 
 const TAB = "Borg Matches";
 /** Sheet row 2 becomes match id 1_000_002, clear of Matches rows and Entropy's negatives. */

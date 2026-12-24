@@ -1,12 +1,12 @@
 import { delay } from "@std/async";
 import { Client, TextChannel } from "discord.js";
 import { z } from "zod";
-import { CONFIG } from "../../config.ts";
+import { CONFIG } from "../../../config.ts";
 import {
   getMatchAnnouncer,
   type MatchAnnouncer,
-} from "../../match_announcer.ts";
-import { type LeagueSheet, MATCHTYPE, ROW, ROWNUM } from "../../standings.ts";
+} from "../../../match_announcer.ts";
+import { type LeagueSheet, MATCHTYPE, ROW, ROWNUM } from "../../../standings.ts";
 import {
   checkTrkAssimilation,
   markedTrkAssimilationCards,

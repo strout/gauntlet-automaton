@@ -1,6 +1,6 @@
 import { Client } from "discord.js";
-import { getMatchAnnouncer } from "../../match_announcer.ts";
-import { LeagueSetup } from "../setup.ts";
+import { getMatchAnnouncer } from "../../../match_announcer.ts";
+import { LeagueSetup } from "../../setup.ts";
 import { trkPlanetHandler } from "./comeback.ts";
 import { trkSheet } from "./constants.ts";
 import { watchTrkMatches } from "./match-watch.ts";
@@ -12,7 +12,7 @@ function watchTrk(client: Client): Promise<void> {
 }
 
 /**
- * TRK, the live league. A loss asks the player to station a planet only after
+ * TRK, archived. A loss asks the player to station a planet only after
  * they have a valid Borg card, and the loss pack waits for that too. Odd
  * losses are an EOE pack from Booster Tutor. Even losses are a Trek pack. A
  * first loss with no valid Assimilation card prompts a DM.

@@ -1,11 +1,11 @@
-import { withRetry } from "../../retry.ts";
+import { withRetry } from "../../../retry.ts";
 import {
   fetchRandomCardForQuery,
   type ScryfallCard,
   scryfallFetch,
-} from "../../scryfall.ts";
-import { sheets, sheetsWrite } from "../../sheets.ts";
-import { type LeagueSheet, ROWNUM } from "../../standings.ts";
+} from "../../../scryfall.ts";
+import { sheets, sheetsWrite } from "../../../sheets.ts";
+import { type LeagueSheet, ROWNUM } from "../../../standings.ts";
 
 /** Charges required before a planet counts as stationed. */
 export const STATION_THRESHOLD = 147;

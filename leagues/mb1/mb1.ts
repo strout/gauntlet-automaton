@@ -5,15 +5,16 @@ import { mb1Sheet } from "./constants.ts";
 import { watchMb1Matches } from "./match-watch.ts";
 import { mb1UnwrapHandler } from "./unwrap.ts";
 
-/** MB1 background watch: match reports and entropy on the upcoming sheet. */
+/** MB1 background watch: match reports and entropy on the live sheet. */
 function watchMb1(client: Client): Promise<void> {
   return watchMb1Matches(client);
 }
 
 /**
- * Mystery Booster (MB1), the upcoming league. TRK stays on the live sheet.
+ * Mystery Booster (MB1), the live league.
  * Players claim a pre-rolled pool with `!unwrap` in general chat.
- * A non-eliminating loss is one `!mb1` pack.
+ * A non-eliminating loss is one `!mb1` pack. The bot copies that report
+ * into its own sealeddeck.tech pool and records the link.
  */
 export function setup(): Promise<LeagueSetup> {
   const sheet = mb1Sheet();

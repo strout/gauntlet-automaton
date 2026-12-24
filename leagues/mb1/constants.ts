@@ -1,4 +1,4 @@
-import { type LeagueSheet, upcomingSheet } from "../../standings.ts";
+import { type LeagueSheet, liveSheet } from "../../standings.ts";
 
 /** Column on the Matches tab set once a row has been announced. */
 export const MATCH_ANNOUNCED_COLUMN = "Match Announced";
@@ -28,13 +28,7 @@ export const MB1_COMEBACK_PACK_CMD = `!${MB1_SET}`;
  */
 export const MB1_ENTROPY_PACK_CMD = MB1_SET;
 
-/**
- * MB1's spreadsheet. This is the upcoming league, so it reads
- * `UPCOMING_SHEET_ID`.
- */
+/** MB1's spreadsheet. MB1 is the live league, so it reads `LIVE_SHEET_ID`. */
 export function mb1Sheet(): LeagueSheet {
-  if (!upcomingSheet) {
-    throw new Error("MB1 requires UPCOMING_SHEET_ID.");
-  }
-  return upcomingSheet;
+  return liveSheet;
 }

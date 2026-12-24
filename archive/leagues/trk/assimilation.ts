@@ -1,9 +1,9 @@
 import { Client, TextChannel } from "discord.js";
-import { CONFIG } from "../../config.ts";
-import { choice } from "../../random.ts";
-import { fetchSealedDeck, type SealedDeckPool } from "../../sealeddeck.ts";
-import { sheets, sheetsWrite } from "../../sheets.ts";
-import { type LeagueSheet, ROWNUM } from "../../standings.ts";
+import { CONFIG } from "../../../config.ts";
+import { choice } from "../../../random.ts";
+import { fetchSealedDeck, type SealedDeckPool } from "../../../sealeddeck.ts";
+import { sheets, sheetsWrite } from "../../../sheets.ts";
+import { type LeagueSheet, ROWNUM } from "../../../standings.ts";
 
 const ASSIMILATION_SHEET = "Assimilation";
 const PLAYER_COLUMN = "Your Name";

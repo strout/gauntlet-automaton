@@ -1,19 +1,19 @@
-import { withRetry } from "../../retry.ts";
+import { withRetry } from "../../../retry.ts";
 import {
   fetchSealedDeck,
   makeSealedDeck,
   type SealedDeckEntry,
   type SealedDeckPool,
   type SealedDeckPoolRequest,
-} from "../../sealeddeck.ts";
+} from "../../../sealeddeck.ts";
 import {
   columnIndex,
   sheets,
   sheetsRead,
   sheetsTabTitles,
   sheetsWrite,
-} from "../../sheets.ts";
-import { type LeagueSheet, upcomingSheet } from "../../standings.ts";
+} from "../../../sheets.ts";
+import { type LeagueSheet, upcomingSheet } from "../../../standings.ts";
 import { markedTrkAssimilationCards } from "./assimilation.ts";
 
 const TAB = "Borg Collective";
