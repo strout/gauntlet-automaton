@@ -28,7 +28,7 @@ export const MB1_COMEBACK_PACK_CMD = `!${MB1_SET}`;
  */
 export const MB1_ENTROPY_PACK_CMD = MB1_SET;
 
-/** MB1's spreadsheet. MB1 is the live league. */
+/** MB1's spreadsheet. MB1 is the live league, so it reads `LIVE_SHEET_ID`. */
 export function mb1Sheet(): LeagueSheet {
   return liveSheet;
 }
