@@ -1,16 +1,16 @@
 import * as djs from "discord.js";
 import { z } from "zod";
-import { CONFIG } from "../../config.ts";
-import type { Handler } from "../../dispatch.ts";
-import { mutex } from "../../mutex.ts";
-import type { ScryfallCard } from "../../scryfall.ts";
-import { makeSealedDeck } from "../../sealeddeck.ts";
-import { sheets, sheetsRead, sheetsWrite } from "../../sheets.ts";
+import { CONFIG } from "../../../config.ts";
+import type { Handler } from "../../../dispatch.ts";
+import { mutex } from "../../../mutex.ts";
+import type { ScryfallCard } from "../../../scryfall.ts";
+import { makeSealedDeck } from "../../../sealeddeck.ts";
+import { sheets, sheetsRead, sheetsWrite } from "../../../sheets.ts";
 import {
   type LeagueSheet,
   rebuildPoolContents,
   ROWNUM,
-} from "../../standings.ts";
+} from "../../../standings.ts";
 import {
   hasValidTrkAssimilation,
   validTrkAssimilations,

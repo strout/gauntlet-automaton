@@ -1,9 +1,10 @@
-import { Client, TextChannel } from "discord.js";
+import { Client, Message, TextChannel } from "discord.js";
 import { z } from "zod";
 import { CONFIG } from "./config.ts";
 import { LeagueSheet, parseTable, ROWNUM } from "./standings.ts";
 import { delay } from "@std/async";
 import { waitForBoosterTutor } from "./pending.ts";
+import type { SealedDeckPool } from "./sealeddeck.ts";
 import {
   getSheetTimeZoneOffsetMs,
   sheets,
@@ -47,6 +48,15 @@ export interface EntropyOptions {
    * records its own pack (e.g. FRA's `!fracture`).
    */
   readonly recordBoosterTutorPack?: boolean;
+  /**
+   * Build the pack pool from Booster Tutor's reply. When omitted, the reply's
+   * SealedDeck.Tech ID or parsed card list is used.
+   */
+  readonly waitForPack?: (
+    reference: Promise<Message>,
+  ) => Promise<{ success: SealedDeckPool } | { error: string }>;
+  /** Build the follow-up that posts the recorded pack link. */
+  readonly packLinkMessage?: (mention: string, poolId: string) => string;
 }
 
 /** Per-league helper for processing entropy losses. */
@@ -81,15 +91,23 @@ export class EntropyAnnouncer {
     );
     if (this.options.recordBoosterTutorPack !== false) {
       try {
-        const packResult = await waitForBoosterTutor(
-          Promise.resolve(sentMessage),
-        );
+        const packResult = this.options.waitForPack
+          ? await this.options.waitForPack(Promise.resolve(sentMessage))
+          : await waitForBoosterTutor(Promise.resolve(sentMessage));
         if ("success" in packResult) {
           await this.sheet.recordPackAddition(
             identification,
             packResult.success,
             comment,
           );
+          if (this.options.packLinkMessage) {
+            await packGenChannel.send(
+              this.options.packLinkMessage(
+                mention,
+                packResult.success.poolId,
+              ),
+            );
+          }
         }
       } catch (e) {
         console.error(

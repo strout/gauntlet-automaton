@@ -2,12 +2,6 @@ import * as djs from "discord.js";
 import { z } from "zod";
 import { CONFIG } from "./config.ts";
 import { mutex } from "./mutex.ts";
-import { readBorgReports } from "./leagues/trk/borg-matches.ts";
-import {
-  borgMatchesPlayed,
-  FEDERATION_MATCH_WEEKS,
-  federationMatchFits,
-} from "./leagues/trk/federation-cap.ts";
 import { liveSheet } from "./standings.ts";
 
 /**
@@ -22,11 +16,6 @@ import { liveSheet } from "./standings.ts";
  * include it. Zero or less means this match would put them over the weekly
  * cap (or they are already over). The match reporter still rejects a row
  * whose value is negative after the match has been counted.
- *
- * In TRK weeks 5 and 6 two matches must be against the Borg. A Federation
- * match is refused when the slots left under the weekly max are already
- * reserved for those Borg matches. Matches carried over from an earlier
- * short week can still be played against the Federation.
  */
 
 const MATCHES_UNDER_MAX = "MATCHES <Max";
@@ -331,28 +320,6 @@ async function playBlock(
       reason:
         "you are at your match limit for the week, so this match would be an overplay",
     };
-  }
-  try {
-    const week = await liveSheet.calculateCurrentWeek();
-    if (FEDERATION_MATCH_WEEKS.has(week)) {
-      const [quotas, reports] = await Promise.all([
-        liveSheet.getQuotas(),
-        readBorgReports(liveSheet),
-      ]);
-      const quota = quotas.find((item) => item.week === week);
-      if (quota) {
-        const played = borgMatchesPlayed(who, reports, quota);
-        if (!federationMatchFits(remaining, played)) {
-          return {
-            who,
-            reason: "your remaining matches have to be against the Borg",
-          };
-        }
-      }
-    }
-  } catch (err) {
-    console.error("[lfm] Could not read federation matches:", err);
-    return "unreadable";
   }
   return undefined;
 }

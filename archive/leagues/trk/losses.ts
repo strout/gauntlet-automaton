@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { type LeagueSheet, ROWNUM } from "../../standings.ts";
+import { type LeagueSheet, ROWNUM } from "../../../standings.ts";
 import { type BorgReport, readBorgReports } from "./borg-matches.ts";
 import { DM_SENT_COLUMN } from "./constants.ts";
 

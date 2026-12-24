@@ -1,5 +1,5 @@
-import { CONFIG } from "../../config.ts";
-import type { LeagueSheet } from "../../standings.ts";
+import { CONFIG } from "../../../config.ts";
+import type { LeagueSheet } from "../../../standings.ts";
 
 /**
  * Records entropy losses for a finished week and advances the entropy week.
