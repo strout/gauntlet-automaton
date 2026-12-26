@@ -3,9 +3,6 @@ import { type LeagueSheet, liveSheet } from "../../standings.ts";
 /** Column on the Matches tab set once a row has been announced. */
 export const MATCH_ANNOUNCED_COLUMN = "Match Announced";
 
-/** Booster Tutor set code for Mystery Booster. */
-export const MB1_SET = "mb1";
-
 /**
  * Pre-rolled pools. Pool # is the number players pass to `!unwrap`.
  * With a header on row 1, that number is one less than the sheet row.
@@ -21,12 +18,12 @@ export const MB1_POOL_LIST_TAB = "Sheet1";
 export const MB1_UNWRAP_OPENS_AT = Date.parse("2026-12-22T14:00:00-08:00");
 
 /** One Mystery Booster pack for a non-eliminating loss. */
-export const MB1_COMEBACK_PACK_CMD = `!${MB1_SET}`;
+export const MB1_COMEBACK_PACK_CMD = "!cube MBG";
 
 /**
  * Entropy announcer command. The announcer adds the leading `!`.
  */
-export const MB1_ENTROPY_PACK_CMD = MB1_SET;
+export const MB1_ENTROPY_PACK_CMD = "cube MBG";
 
 /** MB1's spreadsheet. MB1 is the live league, so it reads `LIVE_SHEET_ID`. */
 export function mb1Sheet(): LeagueSheet {
